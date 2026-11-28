@@ -351,7 +351,17 @@ def test_route_only_revision_preserves_commitment(
         """),
             {"run": run_id, "vehicle": scenario.resource},
         ).one()
+        decisions = conn.execute(
+            text("""
+                SELECT d.subject_version, d.attempt_outcome
+                FROM c10_decision_records.decisions d
+                JOIN c08_allocation.allocations a ON a.allocation_id = d.subject_id
+                WHERE a.run_id=:run AND d.run_id=a.run_id ORDER BY d.subject_version
+            """),
+            {"run": run_id},
+        ).all()
     assert reserved == (1, 10)
+    assert decisions == [(3, "Selected"), (4, "Selected")]
 
 
 @pytest.mark.parametrize(
@@ -414,9 +424,151 @@ def test_incompatible_revision_releases_pending_offer(
         json={"response": "accept"},
     )
     assert response.status_code == 409
+    with scenario.store.engine.connect() as conn:
+        failed = conn.execute(
+            text("""
+                SELECT o.envelope -> 'payload' FROM c08_allocation.outbox o
+                JOIN c10_decision_records.decisions d
+                  ON d.decision_id=(o.envelope -> 'payload' ->> 'decisionId')::uuid
+                WHERE d.run_id=:run AND d.subject_version=4
+                  AND d.attempt_outcome='Infeasible'
+            """),
+            {"run": run_id},
+        ).scalar_one()
+    assert failed["committedState"] == {
+        "released": [offer["assignmentRef"]],
+        "stillCommitted": [],
+    }
     next_plan = new_plan().model_copy(update={"run_id": run_id, "scope": "simulation"})
     next_plan.payload.requirements[0].capacity.amount = 800
     seed_plan(
         scenario.store, next_plan, scenario.provider, scenario.resource, scenario.driver
     )
     assert scenario.store.consume(next_plan) == "allocated"
+
+
+def test_allocation_decision_rolls_back_with_c10_rejection(scenario, monkeypatch):
+    from app.components.c08_allocation.decisions import DecisionRejectedError
+    from app.shared.result import Failure
+
+    store = scenario.store
+    event = shared_plan().model_copy(update={"run_id": uuid4(), "event_id": uuid4()})
+    seed_plan(store, event, scenario.provider, scenario.resource, scenario.driver)
+
+    def reject(conn, ctx, record):
+        assert ctx.roles == ["Service:C08"]
+        assert ctx.correlation_id == event.correlation_id
+        assert conn.execute(
+            "SELECT allocation_id FROM c08_allocation.allocations WHERE event_id=%s",
+            (event.event_id,),
+        ).fetchone() == (record.subject.id,)
+        return Failure("Unavailable", "C10 temporarily unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store.decisions, "record_decision", reject)
+        with pytest.raises(DecisionRejectedError, match="C10 temporarily unavailable"):
+            store.consume(event)
+    with store.engine.connect() as conn:
+        for table in ("allocations", "processed_events"):
+            assert (
+                conn.execute(
+                    text(
+                        f"SELECT count(*) FROM c08_allocation.{table} "
+                        "WHERE event_id=:id"
+                    ),
+                    {"id": event.event_id},
+                ).scalar_one()
+                == 0
+            )
+
+    assert store.consume(event) == "allocated"
+    assert store.consume(event) == "duplicate"
+    assert (
+        store.consume(event.model_copy(update={"event_id": uuid4()}))
+        == "already committed"
+    )
+    with store.engine.connect() as conn:
+        (record,) = conn.execute(
+            text("""
+                SELECT d.record FROM c10_decision_records.decisions d
+                JOIN c08_allocation.allocations a
+                  ON a.allocation_id=d.subject_id AND a.plan_version=d.subject_version
+                 AND a.run_id=d.run_id
+                WHERE a.event_id=:id
+            """),
+            {"id": event.event_id},
+        ).one()
+    assert (
+        record["producer"],
+        record["decisionType"],
+        record["subject"]["type"],
+        record["attemptOutcome"],
+    ) == ("C08", "Allocation", "Allocation", "Selected")
+    assert record["relatedDecisionId"] == str(event.payload.decision_id)
+    assert record["inputVersions"]["resources"][0]["id"] == str(scenario.resource)
+
+
+def test_failed_allocation_publishes_committed_decision(scenario):
+    from app.components.c08_allocation.events import OperationalDisruptionEvent
+    from app.shared.publisher import drain_outbox
+
+    broker = os.getenv("TEST_RABBITMQ_URL")
+    if not broker:
+        pytest.skip("needs a test RabbitMQ broker")
+    store = scenario.store
+    event = new_plan()
+    seed_plan(store, event, scenario.provider, scenario.resource, scenario.driver)
+    with store.engine.begin() as conn:
+        conn.execute(
+            records.memberships.delete().where(
+                records.memberships.c.principal_id == scenario.driver
+            )
+        )
+    assert store.consume(event) == "ineligible driver"
+    assert store.consume(event) == "duplicate"
+
+    exchange = f"c08.test.{uuid4()}"
+    queue = f"c07.test.{uuid4()}"
+    publisher = RabbitMQPublisher(broker, exchange, {queue: ["OperationalDisruption"]})
+    try:
+        report = drain_outbox(store, publisher)
+        assert report.value.stopped_by is None
+        with pika.BlockingConnection(pika.URLParameters(broker)) as connection:
+            channel = connection.channel()
+            matching = []
+            while True:
+                method, _, body = channel.basic_get(queue, auto_ack=True)
+                if method is None:
+                    break
+                notice = OperationalDisruptionEvent.model_validate_json(body)
+                if notice.causation_id == event.event_id:
+                    matching.append(notice)
+            channel.queue_delete(queue)
+            channel.exchange_delete(exchange)
+    finally:
+        publisher.close()
+    [notice] = matching
+    assert (notice.scope, notice.run_id, notice.correlation_id) == (
+        event.scope,
+        event.run_id,
+        event.correlation_id,
+    )
+    assert notice.payload.failure_kind == "driver_unavailable"
+    assert notice.payload.committed_state.released == []
+    with store.engine.connect() as conn:
+        (record,) = conn.execute(
+            text("""
+            SELECT d.record FROM c10_decision_records.decisions d
+            JOIN c08_allocation.outbox o ON o.event_id=:event
+            WHERE d.decision_id=:decision AND o.published_at IS NOT NULL
+        """),
+            {"decision": notice.payload.decision_id, "event": notice.event_id},
+        ).one()
+    assert record["subject"] == {
+        "type": "Allocation",
+        "id": str(notice.payload.failure_id),
+        "version": None,
+    }
+    assert record["attemptOutcome"] == "Infeasible"
+    assert record["selectedOption"] is None
+    assert record["reasons"][0]["text"] == "ineligible driver"

@@ -23,6 +23,7 @@ SUBSCRIBER_QUEUES: Mapping[str, tuple[str, ...]] = {
         "DeliveryProgressChanged",
     ),
     "c08.plan-ready": ("PlanReady",),
+    "c07.operational-disruption": ("OperationalDisruption",),
     "c07.city-state-updated": ("CityStateUpdated",),
 }
 """Queue name → event types bound to it (routing key = event type)."""
