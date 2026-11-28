@@ -12,8 +12,10 @@ from app.config import get_settings
 from app.infrastructure.database import make_engine
 from app.shared.events import DEFAULT_EXCHANGE, EventConsumer
 from app.shared.logging import configure_logging, trace
+from app.shared.publisher import RabbitMQPublisher, run
 from app.shared.topology import SUBSCRIBER_QUEUES
 
+from .decisions import DecisionRejectedError
 from .events import PlanReadyEvent
 from .store import AllocationStore
 from .telemetry import C08Telemetry
@@ -35,7 +37,13 @@ def make_consumer(
                 get_current_span().set_attribute("outcome", "invalid")
             log.warning("Invalid PlanReady", extra=trace(envelope))
             return "reject"
-        result = store.consume(event)
+        try:
+            result = store.consume(event)
+        except DecisionRejectedError as error:
+            log.warning(
+                "C10 rejected allocation decision: %s", error, extra=trace(event)
+            )
+            return "retry" if error.failure.kind == "Unavailable" else "reject"
         if telemetry is not None:
             get_current_span().set_attribute("outcome", result)
         level = (
@@ -67,6 +75,14 @@ def make_consumer(
     )
 
 
+def publish_disruptions(store, url, exchange, stop):
+    publisher = RabbitMQPublisher(url, exchange, queues=SUBSCRIBER_QUEUES)
+    try:
+        run(store, publisher, stop)
+    finally:
+        publisher.close()
+
+
 def main():
     configure_logging("C08")
     settings = get_settings()
@@ -74,17 +90,25 @@ def main():
     endpoint = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
     telemetry = C08Telemetry(endpoint) if endpoint else None
     try:
-        consumer = make_consumer(
-            AllocationStore(engine, settings.availability_max_age_seconds),
-            os.environ["RABBITMQ_URL"],
-            os.getenv("RABBITMQ_EXCHANGE", DEFAULT_EXCHANGE),
-            telemetry=telemetry,
-        )
+        store = AllocationStore(engine, settings.availability_max_age_seconds)
+        url = os.environ["RABBITMQ_URL"]
+        exchange = os.getenv("RABBITMQ_EXCHANGE", DEFAULT_EXCHANGE)
+        consumer = make_consumer(store, url, exchange, telemetry=telemetry)
         try:
             stop = threading.Event()
             for sig in (signal.SIGINT, signal.SIGTERM):
                 signal.signal(sig, lambda *_: stop.set())
-            consumer.run(stop)
+            publisher = threading.Thread(
+                target=publish_disruptions,
+                args=(store, url, exchange, stop),
+                name="c08-disruption-publisher",
+            )
+            publisher.start()
+            try:
+                consumer.run(stop)
+            finally:
+                stop.set()
+                publisher.join()
         finally:
             consumer.close()
     finally:

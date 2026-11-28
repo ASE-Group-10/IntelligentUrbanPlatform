@@ -1,19 +1,27 @@
 """PostgreSQL transactions for the single-vehicle, run-scoped PlanReady slice."""
 
 import json
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from decimal import Decimal
 
+import psycopg
 from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.components.c05_planning.allocation import (
     check_current_version,
     get_delivery_route,
 )
+from app.components.c08_allocation.decisions import record_attempt
 from app.components.c08_allocation.revisions import matches_event, route_fits
+from app.components.c10_decision_records.postgres_store import PostgresDecisionStore
+from app.components.c10_decision_records.service import DecisionRecords
 from app.components.resources.service import ResourceService
 from app.infrastructure.database import resources
 from app.infrastructure.errors import APIError
 from app.shared.contracts import RunScopeSelector
+from app.shared.outbox import OutboxUnavailableError, PostgresOutboxBatch
 from app.shared.result import Failure
 
 
@@ -47,6 +55,21 @@ class AllocationStore:
     def __init__(self, engine, freshness_seconds):
         self.engine = engine
         self.resources = ResourceService(engine, freshness_seconds)
+        self.decisions = DecisionRecords(
+            PostgresDecisionStore(), lambda: datetime.now(UTC)
+        )
+
+    @contextmanager
+    def outbox_batch(self, limit):
+        try:
+            with self.engine.begin() as conn:
+                yield PostgresOutboxBatch(
+                    conn.connection.driver_connection, "c08_allocation", limit
+                )
+        except (psycopg.Error, SQLAlchemyError) as error:
+            raise OutboxUnavailableError(
+                "C08 disruption outbox is unavailable"
+            ) from error
 
     def vehicle(self, conn, provider, resource):
         conn.execute(
@@ -169,7 +192,11 @@ class AllocationStore:
             problem = self.commitment_problem(conn, plan, needs, vehicle, existing)
             if existing:
                 status = existing["status"]
-                if problem or status in {"rejected", "unresolved"}:
+                if not problem and status == "rejected":
+                    problem = "driver rejected the allocation"
+                if not problem and status == "unresolved":
+                    problem = "previous commitment unresolved"
+                if problem:
                     status = "unresolved"
                 conn.execute(
                     text("""
@@ -190,30 +217,48 @@ class AllocationStore:
                         "status": status,
                     },
                 )
-                return "unresolved" if status == "unresolved" else "carried forward"
-            if problem:
-                return problem
-            kg = Decimal(str(needs[0].capacity.amount))
-            created = conn.execute(
-                text("""
-                INSERT INTO c08_allocation.allocations
-                    (run_id,event_id,correlation_id,plan_id,plan_version,delivery_id,
-                     provider_id,resource_id,resource_name,resource_version,driver_id,capacity_kg)
-                VALUES (:run_id,:event,:correlation,:plan_id,:plan_version,:delivery_id,
-                     :provider_id,:resource_id,:name,:version,:driver_id,:kg)
-                ON CONFLICT (run_id,plan_id,delivery_id) DO NOTHING
-                RETURNING assignment_ref
-            """),
-                {
-                    **plan,
-                    "event": event.event_id,
-                    "correlation": event.correlation_id,
-                    "name": vehicle["name"],
-                    "version": vehicle["version"],
-                    "kg": kg,
-                },
-            ).scalar()
-            return "allocated" if created else "already committed"
+                allocation_id = existing["allocation_id"]
+                outcome = "unresolved" if problem else "carried forward"
+            elif problem:
+                allocation_id = None
+                outcome = problem
+            else:
+                kg = Decimal(str(needs[0].capacity.amount))
+                allocation_id = conn.execute(
+                    text("""
+                    INSERT INTO c08_allocation.allocations
+                        (run_id,event_id,correlation_id,plan_id,plan_version,delivery_id,
+                         provider_id,resource_id,resource_name,resource_version,
+                         driver_id,capacity_kg)
+                    VALUES (:run_id,:event,:correlation,:plan_id,:plan_version,
+                            :delivery_id,:provider_id,:resource_id,:name,:version,
+                            :driver_id,:kg)
+                    ON CONFLICT (run_id,plan_id,delivery_id) DO NOTHING
+                    RETURNING allocation_id
+                """),
+                    {
+                        **plan,
+                        "event": event.event_id,
+                        "correlation": event.correlation_id,
+                        "name": vehicle["name"],
+                        "version": vehicle["version"],
+                        "kg": kg,
+                    },
+                ).scalar()
+                if allocation_id is None:
+                    return "already committed"
+                outcome = "allocated"
+            record_attempt(
+                conn,
+                self.decisions,
+                event,
+                plan,
+                vehicle,
+                allocation_id,
+                problem,
+                existing,
+            )
+            return outcome
 
     def commitment_problem(self, conn, plan, needs, vehicle, existing):
         if len(needs) != 1:
