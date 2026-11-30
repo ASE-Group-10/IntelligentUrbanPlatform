@@ -40,6 +40,7 @@ from app.components.c09_logistics_knowledge.postgres_store import (
     PostgresKnowledgeStore,
 )
 from app.components.c09_logistics_knowledge.service import LogisticsKnowledge
+from app.components.c10_decision_records.evidence_storage import from_settings
 from app.components.c10_decision_records.postgres_store import PostgresDecisionStore
 from app.components.c10_decision_records.router import router as decisions_router
 from app.components.c10_decision_records.service import DecisionRecords
@@ -107,7 +108,9 @@ def create_app(
         )
         # C10 runs on its caller's connection; its HTTP reads open their own
         app.state.decisions = DecisionRecords(
-            PostgresDecisionStore(), clock=service_clock
+            PostgresDecisionStore(),
+            clock=service_clock,
+            evidence=from_settings(app.state.settings),
         )
         app.state.decision_connection = partial(
             psycopg.connect, conninfo, connect_timeout=5
