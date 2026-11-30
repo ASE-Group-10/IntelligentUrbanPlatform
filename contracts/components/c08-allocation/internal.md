@@ -32,8 +32,9 @@ finalisation and UC08 negotiation are internal C08 operations.
   hours. A compatible revision preserves the offer and any driver acceptance.
   If C08 cannot verify the commitment (including restrictions without matching
   route evidence), it records `unresolved` and releases capacity in the same
-  transaction. The operator can see the unresolved assignment in C01. Selection
-  of a replacement and notification of C07 are pending cross-component work.
+  transaction. The operator can see the unresolved assignment in C01. C08 publishes the failed decision to C07’s durable
+  `c07.operational-disruption` queue. Replacement selection and C07 handling
+  are separate work.
 - `ResourceAvailabilityChanged` uses [C03's producer contract](../c03-resource-management/events.yaml).
   UC04 checks whether the change affects the vehicle selected for a pending
   assignment. See the [C03 availability example](examples/resource-availability-changed-event.json).
@@ -43,6 +44,15 @@ finalisation and UC08 negotiation are internal C08 operations.
   C08 sends the actual committed state and the unresolved delivery IDs.
   C07 uses `failureId` as the stable trigger identity. Broker redelivery
   reuses `eventId`; it does not start a second negotiation or replan.
+
+For each allocation attempt, C08 records a C10 `Allocation` decision as
+`Service:C08` in the transaction that consumes `PlanReady`. A saved commitment
+uses its allocation ID and the plan version it was evaluated against. A failure
+before a commitment exists uses the failure ID and a null subject version.
+The decision links to the C05 decision and records the evaluated vehicle version
+when available. A failed attempt saves the disruption in C08’s outbox in the same
+transaction. The C08 worker publishes it after commit and retries until RabbitMQ
+confirms delivery.
 
 ## C08 provides
 
