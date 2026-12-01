@@ -457,6 +457,10 @@ Use `--revision --seed-only` when testing the v4 fixture with an external publis
 
 ### Use a generated C05 plan
 
+Follow the [guided Dublin walkthrough](../README.md#walking-skeleton-check-72)
+to bind a fixture automatically or choose a registered van and driver by name
+from a browser proposal. For explicit control over IDs, use the commands below.
+
 For the local Compose walkthrough without signed-in users,
 `docker compose run --rm demo-bind "$PLAN_ID" --run-id "$RUN_ID"` binds a
 fixture van and driver instead. That driver can't sign in to accept the offer.

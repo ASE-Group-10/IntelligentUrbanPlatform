@@ -298,6 +298,10 @@ docker compose up -d --build
 docker compose exec -T api python -m app.components.c09_logistics_knowledge.demo_corpus
 ```
 
+The [guided walkthrough](../../../README.md#walking-skeleton-check-72) runs the
+fixture with one command or accepts a single Plans link for a browser submission.
+The following instructions show the individual commands.
+
 **From C01 and C04.** Sign in to the [frontend](../../../frontend/README.md#sign-in-to-resources)
 as an operator, choose the acting provider, open **Deliveries**, select **Dublin
 simulation** and submit the Dublin preset with a current delivery window. Click

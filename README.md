@@ -166,6 +166,28 @@ C06 → RabbitMQ → C07. See [backend/README.md](backend/README.md#demo-road-cl
 
 ### Walking-skeleton check (#72)
 
+From the repository root with Compose running, use Python 3.12 to walk through
+the Dublin proposal, confirmation and detour. The same commands work in PowerShell,
+Command Prompt and POSIX shells (use `python3` if needed).
+
+- **Run the local fixture:** `python scripts/dublin_walkthrough.py`. This loads
+  the Dublin corpus, generates a fresh proposal, binds the fixture van, confirms
+  the plan and checks the closure. Hop 6 reports `WIRED` for the allocated van.
+  The fixture driver cannot sign in to accept an offer.
+- **Test with two signed-in users:** load the [Dublin policy corpus](contracts/components/c05-planning/internal.md#run-the-dublin-replan)
+  and register an available van under the operator's provider. On **Deliveries**,
+  submit the **Dublin simulation** preset with a current delivery window. Open
+  **Review plan** before confirming. Run `python scripts/dublin_walkthrough.py --from-plans`
+  and paste that page's URL at the prompt. The tool finds the submitting provider.
+  Pick the van and driver by name. In **Plans**, confirm and send the offer.
+  Open the same Plans link as the selected driver, accept, then press Enter in
+  the terminal. The checker follows that delivery's original trace. To resume,
+  run the same command and paste the same link.
+
+The final report uses the existing #72 exit codes. A partial result exits 1,
+including on the fixture path. Exit 2 means the walkthrough stopped before the
+report. The explicit-ID commands below are also available.
+
 With the stack up, `scripts/hello-world.sh` checks every hop of the hello-world
 path and prints one line per hop: `PASS`, `STUB` (exercised, other side is a
 labelled stub), `WIRED` (connection available, hop partly verified),
