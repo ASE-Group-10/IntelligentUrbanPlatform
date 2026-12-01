@@ -61,7 +61,7 @@ jobs:
         if: failure()
         run: |
           docker compose ps -a
-          docker compose logs --tail 25 walkthrough-auth migrate
+          docker compose logs --tail 25 walkthrough-ui api walkthrough-auth migrate
       - name: Stop the isolated stack
         if: always()
         run: docker compose down -v --remove-orphans

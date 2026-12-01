@@ -34,7 +34,7 @@ def grant_roles(operator, driver):
         ["docker", "compose", "ps", "-q", "walkthrough-auth"], text=True
     ).strip()
     if not auth_container:
-        raise RuntimeError("Start the isolated browser test stack before seeding roles.")
+        raise RuntimeError("Start the isolated browser stack before seeding roles.")
     subprocess.run(
         [
             "docker",
@@ -77,7 +77,13 @@ def sign_in(page, url, email, password):
     form = page.get_by_role("form", name="Sign in")
     form.get_by_label("Email").fill(email)
     form.get_by_label("Password").fill(password)
-    form.get_by_role("button", name="Sign in").click()
+    with page.expect_response(
+        lambda r: r.url.endswith("/api/v1/identity/me")
+    ) as identity:
+        form.get_by_role("button", name="Sign in").click()
+    assert identity.value.ok, (
+        f"C02 identity lookup returned HTTP {identity.value.status}"
+    )
     expect(page.get_by_role("button", name="Sign out")).to_be_visible()
 
 
@@ -154,6 +160,19 @@ def rehearse(operator, driver, guide, log):
         assert before[key] == after[key] and after[key]
     assert after["status"] == "accepted"
     expect(driver.get_by_text(re.compile("Plan version 3"))).to_be_visible()
+    closure = re.search(r"C06 published CityStateUpdated ([0-9a-f-]{36})", report)
+    assert closure is not None
+    replay = subprocess.run(
+        [sys.executable, "scripts/dublin_walkthrough.py", "--from-plans"],
+        input=link + "\n",
+        text=True,
+        capture_output=True,
+        timeout=120,
+    )
+    log.write(replay.stdout)
+    assert replay.returncode in (0, 1), replay.stderr
+    assert f"Checking recorded closure {closure[1]}" in replay.stdout
+    assert re.search(r"(?m)^ +8 +[^\r\n]+ +PASS\s*$", replay.stdout)
     print("Both users completed the same delivery. The accepted v2 offer survived v3.")
 
 
