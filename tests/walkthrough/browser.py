@@ -109,7 +109,7 @@ def rehearse(operator, driver, guide, log):
         operator.get_by_text("Dublin test van registered successfully")
     ).to_be_visible()
 
-    operator.get_by_role("link", name="Deliveries", exact=True).first.click()
+    operator.get_by_role("link", name=re.compile(r"^Deliveries\b")).first.click()
     operator.get_by_label("Delivery scope").select_option(label="Dublin simulation")
     operator.get_by_role("button", name="Dublin preset").click()
     operator.get_by_role("button", name="Submit delivery", exact=True).click()
