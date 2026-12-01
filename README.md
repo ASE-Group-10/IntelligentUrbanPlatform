@@ -174,15 +174,19 @@ Command Prompt and POSIX shells (use `python3` if needed).
   the Dublin corpus, generates a fresh proposal, binds the fixture van, confirms
   the plan and checks the closure. Hop 6 reports `WIRED` for the allocated van.
   The fixture driver cannot sign in to accept an offer.
-- **Test with two signed-in users:** load the [Dublin policy corpus](contracts/components/c05-planning/internal.md#run-the-dublin-replan)
-  and register an available van under the operator's provider. On **Deliveries**,
+- **Test with an operator and a driver:** load the [Dublin policy corpus](contracts/components/c05-planning/internal.md#run-the-dublin-replan).
+  Both users need a role for the same provider. A manager can register an
+  available van in **Resources** first. Sign in as the operator. On **Deliveries**,
   submit the **Dublin simulation** preset with a current delivery window. Open
   **Review plan** before confirming. Run `python scripts/dublin_walkthrough.py --from-plans`
   and paste that page's URL at the prompt. The tool finds the submitting provider.
-  Pick the van and driver by name. In **Plans**, confirm and send the offer.
-  Open the same Plans link as the selected driver, accept, then press Enter in
-  the terminal. The checker follows that delivery's original trace. To resume,
-  run the same command and paste the same link.
+  Pick the van and driver by name. Click **Confirm plan**. Under **Vehicle
+  assignments**, click **Refresh** if the van hasn't appeared, then **Send driver offer**.
+  Open the same link in a private window or another browser profile, sign in
+  as the selected driver, and click **Accept offer**. Once **Driver accepted**
+  appears, press Enter in the terminal. After the checker runs, reload the
+  operator's page to see **Version 3** and **Abbey Street Lower**. To recheck
+  this delivery, run the same command and paste the same link.
 
 The final report uses the existing #72 exit codes. A partial result exits 1,
 including on the fixture path. Exit 2 means the walkthrough stopped before the

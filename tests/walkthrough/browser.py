@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 from uuid import UUID, uuid4
 
 import pexpect
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import expect, sync_playwright
 
 ORIGIN = "http://127.0.0.1:15173"
@@ -54,7 +55,8 @@ def grant_roles(operator, driver):
         check=True,
         input="""
         begin;
-        insert into c02_identity_access.providers values (:'provider', 'Dublin Transport');
+        insert into c02_identity_access.providers
+          values (:'provider', 'Dublin Transport');
         insert into c02_identity_access.profiles values
           (:'operator','Dublin operator',false), (:'driver','Dublin driver',false);
         insert into c02_identity_access.provider_memberships values
@@ -121,7 +123,7 @@ def rehearse(operator, driver, guide, log):
         operator.get_by_role("button", name="Refresh", exact=True).click()
         try:
             offer.wait_for(timeout=1500)
-        except TimeoutError:
+        except PlaywrightTimeout:
             continue
     offer.click()
     sign_in(driver, link, driver_email, password)
@@ -149,8 +151,6 @@ def rehearse(operator, driver, guide, log):
 
 
 if __name__ == "__main__":
-    from playwright.sync_api import TimeoutError
-
     with sync_playwright() as pw, (PROOF / "walkthrough.txt").open("w") as log:
         browser = pw.chromium.launch(channel="chrome")
         op = browser.new_page()

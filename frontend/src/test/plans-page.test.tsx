@@ -72,6 +72,35 @@ async function openPlans(
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each(["operator", "driver"])("shows only the linked assignment to the %s", async (role) => {
+  const selected = {
+    planId: proposal.planId,
+    deliveryId: proposal.requestIds[0],
+    planVersion: confirmed.version,
+    resourceName: "Selected van",
+    assignmentRef: "selected",
+    status: "offered",
+    canRespond: role === "driver",
+  };
+  await openPlans(
+    () => Response.json(confirmed),
+    link,
+    role,
+    () =>
+      Response.json([
+        {
+          ...selected,
+          planId: crypto.randomUUID(),
+          assignmentRef: "other",
+          resourceName: "Other van",
+        },
+        selected,
+      ]),
+  );
+  expect(await screen.findByText("Selected van")).toBeVisible();
+  expect(screen.queryByText("Other van")).not.toBeInTheDocument();
+});
+
 it("keeps an unmapped segment in route order and lets the operator confirm", async () => {
   const route = {
     ...proposal.routes[0],
@@ -263,15 +292,13 @@ it("reloads the proposal after a rejected confirmation without resending the com
 });
 
 it.each([
-  ["driver", link, /operator access/i],
-  ["operator", `/plans?planId=${proposal.planId}`, /proposal link is incomplete/i],
-])(
-  "keeps assignments available without issuing a plan request for %s on %s",
-  async (role, url, message) => {
-    const planApi = vi.fn();
-    await openPlans(planApi, url, role);
-    expect(await screen.findByRole("alert")).toHaveTextContent(message);
-    expect(screen.getByRole("heading", { name: "Vehicle assignments" })).toBeVisible();
-    expect(planApi).not.toHaveBeenCalled();
-  },
-);
+  ["driver", link],
+  ["operator", `/plans?planId=${proposal.planId}`],
+])("keeps assignments available without issuing a plan request for %s on %s", async (role, url) => {
+  const planApi = vi.fn();
+  await openPlans(planApi, url, role);
+  expect(await screen.findByRole("heading", { name: "Vehicle assignments" })).toBeVisible();
+  if (role === "driver") expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  else expect(screen.getByRole("alert")).toHaveTextContent(/proposal link is incomplete/i);
+  expect(planApi).not.toHaveBeenCalled();
+});

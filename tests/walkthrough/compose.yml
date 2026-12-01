@@ -6,6 +6,8 @@ services:
       POSTGRES_DB: accounts
       POSTGRES_USER: supabase_auth_admin
       POSTGRES_PASSWORD: local-browser-test
+    volumes:
+      - ./tests/walkthrough/auth-db.sql:/docker-entrypoint-initdb.d/10-auth.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "supabase_auth_admin", "-d", "accounts"]
       interval: 2s
