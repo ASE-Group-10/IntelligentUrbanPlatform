@@ -1,0 +1,64 @@
+name: Dublin browser walkthrough
+
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'scripts/dublin_walkthrough.py'
+      - 'scripts/hello_world.py'
+      - 'backend/app/demo/**'
+      - 'tests/walkthrough/**'
+      - '.github/workflows/dublin-browser.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      COMPOSE_FILE: docker-compose.yml:tests/walkthrough/compose.yml
+      COMPOSE_PROJECT_NAME: dublin-browser-${{ github.run_id }}-${{ github.run_attempt }}
+      ULOP_API: http://127.0.0.1:8000
+      VITE_SUPABASE_URL: http://127.0.0.1:15173
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_local_browser_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Start an isolated app and password-auth service
+        run: |
+          mkdir -p .tmp/browser
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=walkthrough-ui' \
+            -addext 'subjectAltName=DNS:walkthrough-ui' \
+            -keyout .tmp/browser/key.pem -out .tmp/browser/cert.pem
+          uv run --project backend --locked python tests/walkthrough/prepare.py
+          docker compose up -d --build --wait --wait-timeout 180
+          docker compose exec -T api python -m app.components.c09_logistics_knowledge.demo_corpus
+      - name: Submit, confirm, accept and follow the detour in two Chrome sessions
+        run: uv run --no-project --python 3.12 --with playwright==1.65.2 --with pexpect==4.9.0 python tests/walkthrough/browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dublin-browser-walkthrough
+          path: |
+            .tmp/browser/*.png
+            .tmp/browser/walkthrough.txt
+      - name: Inspect failed services
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 25 walkthrough-auth migrate
+      - name: Stop the isolated stack
+        if: always()
+        run: docker compose down -v --remove-orphans
