@@ -30,6 +30,11 @@ def create_account(role, password):
 
 def grant_roles(operator, driver):
     # These are fresh Auth user IDs. Only the isolated stack's C02 records are seeded.
+    auth_container = subprocess.check_output(
+        ["docker", "compose", "ps", "-q", "walkthrough-auth"], text=True
+    ).strip()
+    if not auth_container:
+        raise RuntimeError("Start the isolated browser test stack before seeding roles.")
     subprocess.run(
         [
             "docker",
@@ -105,6 +110,7 @@ def rehearse(operator, driver, guide, log):
     operator.get_by_role("link", name="Review plan").click()
     expect(operator.get_by_text("Awaiting confirmation · Version 1")).to_be_visible()
     expect(operator.get_by_text("Route: Eden Quay")).to_be_visible()
+    print("Operator registered a van and opened the submitted v1 proposal.", flush=True)
     link = operator.url
     guide.logfile_read = log
     guide.expect_exact("Paste the full Review plan link:")
@@ -130,6 +136,7 @@ def rehearse(operator, driver, guide, log):
     driver.get_by_role("button", name="Accept offer").click()
     expect(driver.get_by_text("Driver accepted", exact=True)).to_be_visible()
     before = read_assignment(driver)
+    print("Driver accepted the operator's v2 offer in a separate session.", flush=True)
     guide.sendline("")
     guide.expect(pexpect.EOF)
     guide.close()

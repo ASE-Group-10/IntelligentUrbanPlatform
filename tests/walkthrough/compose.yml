@@ -26,6 +26,7 @@ services:
       API_EXTERNAL_URL: https://walkthrough-ui:8443/auth/v1
       GOTRUE_JWT_ISSUER: https://walkthrough-ui:8443/auth/v1
       GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: "9999"
       GOTRUE_DB_DRIVER: postgres
