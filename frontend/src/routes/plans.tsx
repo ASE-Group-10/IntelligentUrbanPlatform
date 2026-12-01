@@ -87,22 +87,15 @@ function PlansWorkspace({
           delivery trace.
         </p>
       )}
-      {link &&
-        link.runId === runId &&
-        (operator ? (
-          <PlanConfirmation {...scope} link={link} onConfirmed={setConfirmedVersion} />
-        ) : (
-          <p role="alert">Operator access is required to review this proposal.</p>
-        ))}
+      {operator && link && link.runId === runId && (
+        <PlanConfirmation {...scope} link={link} onConfirmed={setConfirmedVersion} />
+      )}
       <AssignmentList
         key={runId}
         {...scope}
         runId={runId}
-        confirmedPlan={
-          operator && link?.runId === runId && confirmedVersion !== undefined
-            ? { planId: link.planId, planVersion: confirmedVersion }
-            : undefined
-        }
+        linkedPlanId={link?.runId === runId ? link.planId : undefined}
+        confirmedVersion={operator && link?.runId === runId ? confirmedVersion : undefined}
       />
     </div>
   );

@@ -1,0 +1,63 @@
+# Browser acceptance only. Paths are relative to the root docker-compose.yml.
+services:
+  walkthrough-auth-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: accounts
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local-db-test
+    volumes:
+      - ./tests/walkthrough/auth-db.sql:/docker-entrypoint-initdb.d/10-auth.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "accounts"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  walkthrough-auth:
+    image: supabase/gotrue:v2.199.0
+    depends_on:
+      walkthrough-auth-db:
+        condition: service_healthy
+    env_file:
+      - path: ./.tmp/browser/auth.env
+        format: raw
+    environment:
+      API_EXTERNAL_URL: https://walkthrough-ui:8443/auth/v1
+      GOTRUE_JWT_ISSUER: https://walkthrough-ui:8443/auth/v1
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:local-browser-test@walkthrough-auth-db:5432/accounts
+      GOTRUE_SITE_URL: http://127.0.0.1:15173
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9999/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  walkthrough-ui:
+    image: nginx:1.28-alpine
+    depends_on:
+      api:
+        condition: service_started
+      walkthrough-auth:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:15173:8080"
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - ./tests/walkthrough/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./.tmp/browser/cert.pem:/etc/nginx/cert.pem:ro
+      - ./.tmp/browser/key.pem:/etc/nginx/key.pem:ro
+
+  api:
+    environment:
+      SUPABASE_URL: https://walkthrough-ui:8443
+      SSL_CERT_FILE: /srv/browser-ca.pem
+    volumes:
+      - ./.tmp/browser/cert.pem:/srv/browser-ca.pem:ro

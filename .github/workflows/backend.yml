@@ -124,6 +124,15 @@ jobs:
           scripts/hello-world.sh --analytics-only --run-id "$SLICE_RUN" \
             --correlation-id "$SLICE_TRACE" > .tmp/hello-analytics.txt
           cat .tmp/hello-analytics.txt
+      - name: Run the Dublin fixture walkthrough without entering IDs
+        run: |
+          status=0
+          python scripts/dublin_walkthrough.py > .tmp/dublin-walkthrough.txt || status=$?
+          cat .tmp/dublin-walkthrough.txt
+          test "$status" -eq 1
+          grep -Eq '^ +6 .* WIRED$' .tmp/dublin-walkthrough.txt
+          grep -Eq 'allocated the bound van at v3 \(allocated\)' .tmp/dublin-walkthrough.txt
+          grep -Eq '^ +8 .* PASS$' .tmp/dublin-walkthrough.txt
       - name: Missing evidence and stopped consumers must not pass
         run: |
           export ULOP_TOKEN="$(cat .tmp/slice-auth/token)"
@@ -149,6 +158,7 @@ jobs:
           path: |
             .tmp/analytics-proof.json
             .tmp/hello-analytics.txt
+            .tmp/dublin-walkthrough.txt
             .tmp/compose-ps.txt
             .tmp/compose-smoke.log
       - name: Remove this isolated test stack

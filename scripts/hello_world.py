@@ -153,10 +153,14 @@ class Hop:
 # ---- plumbing ---------------------------------------------------------------
 
 
-def compose(*args: str, check: bool = True) -> str:
+def compose(*args: str, check: bool = True, input_text: str | None = None) -> str:
     try:
         result = subprocess.run(
-            ["docker", "compose", *args], capture_output=True, text=True, check=False
+            ["docker", "compose", *args],
+            input=input_text,
+            capture_output=True,
+            text=True,
+            check=False,
         )
     except FileNotFoundError as error:
         if check:

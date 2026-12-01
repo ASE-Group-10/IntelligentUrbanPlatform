@@ -27,8 +27,9 @@ export function AssignmentList({
   providerId,
   request,
   runId,
-  confirmedPlan,
-}: ResourceScope & { runId?: string; confirmedPlan?: Pick<Assignment, "planId" | "planVersion"> }) {
+  linkedPlanId,
+  confirmedVersion,
+}: ResourceScope & { runId?: string; linkedPlanId?: string; confirmedVersion?: number }) {
   const query = runId ? `?runId=${encodeURIComponent(runId)}` : "";
   const [rows, setRows] = useState<Assignment[]>([]);
   const [revision, setRevision] = useState(0);
@@ -37,11 +38,10 @@ export function AssignmentList({
   const [error, setError] = useState("");
   const scope = useRef(new AbortController());
   const keys = useRef(new Map<string, string>());
+  const visibleRows = linkedPlanId ? rows.filter((row) => row.planId === linkedPlanId) : rows;
   const awaitingAllocation =
-    confirmedPlan &&
-    !rows.some(
-      (row) => row.planId === confirmedPlan.planId && row.planVersion >= confirmedPlan.planVersion,
-    );
+    confirmedVersion !== undefined &&
+    !visibleRows.some((row) => row.planVersion >= confirmedVersion);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -151,10 +151,17 @@ export function AssignmentList({
           No vehicle assignment for this plan version yet. Refresh to check for updates.
         </p>
       ) : (
-        !rows.length && !error && <p>No vehicle assignments for this provider.</p>
+        !visibleRows.length &&
+        !error && (
+          <p>
+            {linkedPlanId
+              ? "No vehicle assignment for this plan yet."
+              : "No vehicle assignments for this provider."}
+          </p>
+        )
       )}
       {!loading &&
-        rows.map((row) => (
+        visibleRows.map((row) => (
           <Card key={row.assignmentRef}>
             <CardContent className="space-y-2">
               <h3 className="font-medium">{row.resourceName}</h3>

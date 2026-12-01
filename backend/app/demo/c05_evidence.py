@@ -404,6 +404,10 @@ def collect_evidence(
             (scoped, plan_id, correlation_id),
         )
         rows = {row["version"]: row for row in cur}
+        # A tester reopening the Plans link can inspect the closure that produced
+        # this trace's v3 instead of injecting another observation.
+        if 3 in rows and rows[3]["envelope"]:
+            report["revisionCauseEventId"] = rows[3]["envelope"].get("causationId")
         phase = "generation"
         try:
             report[phase], proposal, current, linked_plan, report["origin"] = (
