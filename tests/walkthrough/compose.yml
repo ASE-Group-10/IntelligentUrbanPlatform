@@ -4,12 +4,12 @@ services:
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: accounts
-      POSTGRES_USER: supabase_auth_admin
-      POSTGRES_PASSWORD: local-browser-test
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local-db-test
     volumes:
       - ./tests/walkthrough/auth-db.sql:/docker-entrypoint-initdb.d/10-auth.sql:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "supabase_auth_admin", "-d", "accounts"]
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "accounts"]
       interval: 2s
       timeout: 3s
       retries: 30

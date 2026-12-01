@@ -6,7 +6,10 @@ on:
       - 'frontend/**'
       - 'scripts/dublin_walkthrough.py'
       - 'scripts/hello_world.py'
-      - 'backend/app/demo/**'
+      - 'backend/app/**'
+      - 'database/migrations/**'
+      - 'fixtures/**'
+      - 'docker-compose.yml'
       - 'tests/walkthrough/**'
       - '.github/workflows/dublin-browser.yml'
 
